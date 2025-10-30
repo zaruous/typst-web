@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>실시간 Typst 뷰어</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- CodeMirror Library -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.15/codemirror.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.15/theme/material-darker.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.15/codemirror.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.15/mode/stex/stex.min.js"></script>
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        #preview-content {
+            width: 100%;
+            height: 100%;
+        }
+        #preview-content svg {
+            width: 100%;
+            height: auto;
+            display: block;
+            margin: 0 auto;
+        }
+
+        #help-modal-content table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 1rem;
+            margin-bottom: 1rem;
+            box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1);
+            border-radius: 0.5rem;
+            overflow: hidden;
+        }
+        #help-modal-content th, #help-modal-content td {
+            border: 1px solid #e2e8f0;
+            padding: 0.75rem 1rem;
+            text-align: left;
+        }
+        #help-modal-content th {
+            background-color: #f8fafc;
+            font-weight: 600;
+            color: #1e293b;
+        }
+        #help-modal-content td {
+            color: #334155;
+        }
+        #help-modal-content code {
+            background-color: #f1f5f9;
+            padding: 0.125rem 0.375rem;
+            border-radius: 0.25rem;
+            font-family: monospace;
+            font-size: 0.875em;
+        }
+        .CodeMirror {
+            height: 100%;
+            font-size: 16px;
+            line-height: 1.6;
+            padding: 1rem;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <header class="bg-white shadow-md fixed top-0 left-0 right-0 z-10">
+        <div class="container mx-auto px-4 py-3 flex justify-between items-center">
+            <h1 class="text-xl font-bold text-gray-800">
+                <i class="fas fa-file-code mr-2 text-blue-500"></i>실시간 Typst 뷰어
+            </h1>
+            <div class="flex items-center space-x-4">
+                <button id="load-typ-button" class="text-gray-600 hover:text-blue-500 transition-colors duration-200" title="Typst 파일 열기">
+                    <i class="fas fa-folder-open mr-1"></i>열기
+                </button>
+                <button id="reset-button" class="text-gray-600 hover:text-blue-500 transition-colors duration-200" title="초기화">
+                    <i class="fas fa-undo mr-1"></i>초기화
+                </button>
+                <button id="copy-button" class="text-gray-600 hover:text-blue-500 transition-colors duration-200" title="Typst 소스 복사">
+                    <i class="fas fa-copy mr-1"></i>복사
+                </button>
+                <button id="download-typ-button" class="text-gray-600 hover:text-blue-500 transition-colors duration-200" title="Typst 다운로드">
+                    <i class="fas fa-download mr-1"></i>TYP
+                </button>
+                <button id="download-pdf-button" class="text-gray-600 hover:text-blue-500 transition-colors duration-200" title="PDF 다운로드">
+                    <i class="fas fa-file-pdf mr-1"></i>PDF
+                </button>
+                <div class="flex items-center">
+                    <input type="checkbox" id="sync-scroll-checkbox" checked class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                    <label for="sync-scroll-checkbox" class="ml-2 text-sm text-gray-600">스크롤 동기화</label>
+                </div>
+                <button id="help-button" class="text-gray-600 hover:text-blue-500 transition-colors duration-200" title="도움말">
+                    <i class="fas fa-question-circle fa-lg"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="container mx-auto pt-20 pb-8 px-4">
+        <div id="main-content-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4 h-[calc(100vh-100px)]">
+            <div class="bg-white rounded-lg shadow-lg overflow-hidden flex flex-col">
+                <div class="bg-gray-50 p-3 border-b border-gray-200">
+                    <h2 class="font-semibold text-gray-700"><i class="fas fa-edit mr-2"></i>Typst 편집기</h2>
+                </div>
+                <div id="editor-container" class="h-full w-full overflow-hidden"></div>
+            </div>
+
+            <div class="bg-white rounded-lg shadow-lg overflow-hidden flex flex-col">
+                 <div class="bg-gray-50 p-3 border-b border-gray-200 flex justify-between items-center">
+                    <h2 class="font-semibold text-gray-700"><i class="fas fa-eye mr-2"></i>미리보기</h2>
+                    <button id="fullscreen-button" class="text-gray-600 hover:text-blue-500 transition-colors duration-200" title="전체화면">
+                        <i class="fas fa-expand"></i>
+                    </button>
+                </div>
+                <div id="preview" class="p-4 overflow-y-auto bg-white">
+                    <div id="preview-content" class="text-center text-gray-500 py-8">
+                        <i class="fas fa-spinner fa-spin fa-2x mb-4"></i>
+                        <p>렌더링 준비 중...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+    
+    <div id="copy-toast" class="fixed bottom-5 right-5 bg-green-500 text-white py-2 px-4 rounded-lg shadow-xl opacity-0 transition-opacity duration-300">
+        <i class="fas fa-check-circle mr-2"></i>Typst 소스가 클립보드에 복사되었습니다!
+    </div>
+
+    <div id="error-toast" class="fixed bottom-5 right-5 bg-red-500 text-white py-2 px-4 rounded-lg shadow-xl opacity-0 transition-opacity duration-300">
+        <i class="fas fa-exclamation-circle mr-2"></i><span id="error-message"></span>
+    </div>
+
+    <div id="help-modal" class="fixed inset-0 bg-gray-900 bg-opacity-50 hidden items-center justify-center z-20">
+        <div class="bg-white rounded-lg shadow-xl w-11/12 md:w-3/4 lg:w-2/3 max-h-[80vh] flex flex-col">
+            <header class="p-4 border-b flex justify-between items-center">
+                <h2 class="text-lg font-semibold">Typst 작성 가이드</h2>
+                <button id="close-help-modal" class="text-gray-500 hover:text-gray-800 text-2xl leading-none">&times;</button>
+            </header>
+            <div id="help-modal-content" class="p-6 overflow-y-auto">
+                <p class="mb-4">Typst는 배우기 쉽고 강력한 마크업 기반 조판 시스템입니다.</p>
+
+                <h3 class="text-xl font-semibold mt-6 mb-3">기본 서식</h3>
+                <table>
+                    <thead>
+                        <tr><th>스타일</th><th>구문</th><th>예시</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>기울임꼴</td><td><code>*text*</code></td><td><em>기울임꼴</em></td></tr>
+                        <tr><td>강조</td><td><code>_text_</code></td><td><u>강조</u></td></tr>
+                        <tr><td>굵게</td><td><code>*bold*</code></td><td><strong>굵게</strong></td></tr>
+                        <tr><td>코드</td><td><code>`code`</code></td><td><code>let x = 1;</code></td></tr>
+                    </tbody>
+                </table>
+
+                <h3 class="text-xl font-semibold mt-6 mb-3">제목</h3>
+                <table>
+                    <thead>
+                        <tr><th>레벨</th><th>구문</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>레벨 1</td><td><code>= Heading</code></td></tr>
+                        <tr><td>레벨 2</td><td><code>== Sub-heading</code></td></tr>
+                        <tr><td>레벨 3</td><td><code>=== Sub-sub-heading</code></td></tr>
+                    </tbody>
+                </table>
+
+                <h3 class="text-xl font-semibold mt-6 mb-3">목록</h3>
+                <pre class="bg-gray-100 p-2 rounded"><code>- 아이템 1
+- 아이템 2
+  - 하위 아이템
+
++ 번호 1
++ 번호 2</code></pre>
+
+                <h3 class="text-xl font-semibold mt-6 mb-3">수학</h3>
+                <pre class="bg-gray-100 p-2 rounded"><code>$ a + b = c $
+$ f(x) = x^2 $
+$ sum_(i=1)^n i $</code></pre>
+
+                <p class="mt-6">자세한 정보: <a href="https://typst.app/docs/" target="_blank" class="text-blue-500 hover:underline">공식 문서</a></p>
+            </div>
+        </div>
+    </div>
+
+    <input type="file" id="typ-file-input" accept=".typ" style="display: none;">
+    
+    <script>
+        const initialTypstContent = `= Introduction to Typst
+
+Typst is a modern, markup-based typesetting system that is designed to be as powerful as LaTeX while being much easier to learn and use.
+
+== Basic Formatting
+
+Typst uses simple syntax for formatting text:
+
+- *Italic* text uses asterisks
+- _Emphasized_ text uses underscores  
+- \`Code\` uses backticks
+
+== Mathematical Equations
+
+One of Typst's key features is its clean syntax for math:
+
+$ a + b = c $
+
+$ f(x, y) = x^2 + y^2 $
+
+$ sum_(i=1)^n i = (n(n+1))/2 $
+
+== Lists
+
+Typst supports both unordered and numbered lists:
+
+- Unordered item 1
+- Unordered item 2
+  - Nested item
+
++ Numbered item 1
++ Numbered item 2
+
+== Functions
+
+You can define custom functions:
+
+#let greet(name) = [Hello, #name!]
+
+#greet("World")
+`;
+
+        const editorContainer = document.getElementById('editor-container');
+        const preview = document.getElementById('preview');
+        const previewContent = document.getElementById('preview-content');
+        const syncScrollCheckbox = document.getElementById('sync-scroll-checkbox');
+        const resetButton = document.getElementById('reset-button');
+        const copyButton = document.getElementById('copy-button');
+        const downloadTypButton = document.getElementById('download-typ-button');
+        const downloadPdfButton = document.getElementById('download-pdf-button');
+        const loadTypButton = document.getElementById('load-typ-button');
+        const typFileInput = document.getElementById('typ-file-input');
+        const helpButton = document.getElementById('help-button');
+        const helpModal = document.getElementById('help-modal');
+        const closeHelpModal = document.getElementById('close-help-modal');
+        const fullscreenButton = document.getElementById('fullscreen-button');
+        const copyToast = document.getElementById('copy-toast');
+        const errorToast = document.getElementById('error-toast');
+        const errorMessage = document.getElementById('error-message');
+
+        let editor;
+        let unsavedChanges = false;
+        let currentFilename = 'document.typ';
+        let renderTimeout;
+
+        // Initialize CodeMirror Editor
+        editor = CodeMirror(editorContainer, {
+            value: initialTypstContent,
+            mode: 'stex',
+            theme: 'material-darker',
+            lineNumbers: true,
+            lineWrapping: true,
+            placeholder: '여기에 Typst 코드를 입력하세요...'
+        });
+
+        editor.on('change', () => {
+            unsavedChanges = true;
+            updatePreview();
+        });
+
+        // Check if Typst is installed
+        async function checkTypst() {
+            try {
+                const response = await fetch('/api/check-typst');
+                const data = await response.json();
+                if (!data.installed) {
+                    showError('Typst가 설치되지 않았습니다. 서버 콘솔을 확인하세요.');
+                }
+            } catch (error) {
+                showError('서버에 연결할 수 없습니다.');
+            }
+        }
+
+        // Update Preview with Typst rendering
+        function updatePreview() {
+            if (renderTimeout) {
+                clearTimeout(renderTimeout);
+            }
+            
+            previewContent.innerHTML = '<div class="text-center text-gray-500 py-8"><i class="fas fa-spinner fa-spin fa-2x mb-4"></i><p>렌더링 중...</p></div>';
+            
+            renderTimeout = setTimeout(async () => {
+                try {
+                    const response = await fetch('/api/render', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({ content: editor.getValue() })
+                    });
+
+                    const data = await response.json();
+
+                    if (data.success) {
+                        const svgList = data.svgList;
+                        previewContent.innerHTML = "";
+                        svgList.forEach((svg, i) => {
+                            previewContent.innerHTML += svg;
+                            previewContent.innerHTML += "<hr/>";
+                        })
+                    } else {
+                        previewContent.innerHTML = `
+                            <div class="p-4 text-red-600 bg-red-50 rounded">
+                                <h3 class="font-bold mb-2"><i class="fas fa-exclamation-triangle mr-2"></i>렌더링 오류</h3>
+                                <pre class="text-sm whitespace-pre-wrap">${data.message || '알 수 없는 오류'}</pre>
+                                ${data.stderr ? `<pre class="text-xs mt-2 bg-red-100 p-2 rounded">${data.stderr}</pre>` : ''}
+                            </div>
+                        `;
+                    }
+                } catch (error) {
+                    console.error('렌더링 오류:', error);
+                    previewContent.innerHTML = `
+                        <div class="p-4 text-red-600">
+                            <i class="fas fa-exclamation-circle mb-2"></i>
+                            <p>서버와 통신할 수 없습니다.</p>
+                        </div>
+                    `;
+                }
+            }, 500);
+        }
+
+        // Show error toast
+        function showError(msg) {
+            errorMessage.textContent = msg;
+            errorToast.classList.remove('opacity-0');
+            setTimeout(() => {
+                errorToast.classList.add('opacity-0');
+            }, 3000);
+        }
+
+        // Initial render
+        checkTypst();
+        updatePreview();
+
+        // Scroll Syncing
+        let isEditorScrolling = false;
+        let isPreviewScrolling = false;
+        const editorScroller = editor.getScrollerElement();
+
+        editorScroller.addEventListener('scroll', () => {
+            if (!syncScrollCheckbox.checked || isPreviewScrolling) return;
+            isEditorScrolling = true;
+            const pct = editorScroller.scrollTop / (editorScroller.scrollHeight - editorScroller.clientHeight);
+            preview.scrollTop = pct * (preview.scrollHeight - preview.clientHeight);
+            setTimeout(() => isEditorScrolling = false, 100);
+        });
+
+        preview.addEventListener('scroll', () => {
+            if (!syncScrollCheckbox.checked || isEditorScrolling) return;
+            isPreviewScrolling = true;
+            const pct = preview.scrollTop / (preview.scrollHeight - preview.clientHeight);
+            editorScroller.scrollTop = pct * (editorScroller.scrollHeight - editorScroller.clientHeight);
+            setTimeout(() => isPreviewScrolling = false, 100);
+        });
+
+        // Reset Button
+        resetButton.addEventListener('click', () => {
+            if (confirm('정말로 편집기를 초기화하시겠습니까?')) {
+                editor.setValue(initialTypstContent);
+                unsavedChanges = false;
+            }
+        });
+
+        // Copy Button
+        copyButton.addEventListener('click', () => {
+            navigator.clipboard.writeText(editor.getValue()).then(() => {
+                copyToast.classList.remove('opacity-0');
+                setTimeout(() => copyToast.classList.add('opacity-0'), 2000);
+            }).catch(() => showError('복사 실패'));
+        });
+
+        // Download Typst Button
+        downloadTypButton.addEventListener('click', () => {
+            const blob = new Blob([editor.getValue()], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = currentFilename;
+            a.click();
+            URL.revokeObjectURL(url);
+            unsavedChanges = false;
+        });
+
+        // Download PDF Button
+        downloadPdfButton.addEventListener('click', async () => {
+            try {
+                const pdfFilename = currentFilename.replace('.typ', '.pdf');
+                const response = await fetch('/api/render-pdf', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ 
+                        content: editor.getValue(),
+                        filename: pdfFilename
+                    })
+                });
+
+                if (response.ok) {
+                    const blob = await response.blob();
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = pdfFilename;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                } else {
+                    const data = await response.json();
+                    showError('PDF 생성 실패: ' + (data.message || '알 수 없는 오류'));
+                }
+            } catch (error) {
+                console.error('PDF 다운로드 오류:', error);
+                showError('PDF 다운로드 실패');
+            }
+        });
+
+        // Load Typst Button
+        loadTypButton.addEventListener('click', () => {
+            typFileInput.click();
+        });
+
+        typFileInput.addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    editor.setValue(e.target.result);
+                    currentFilename = file.name;
+                    unsavedChanges = false;
+                };
+                reader.readAsText(file);
+            }
+        });
+
+        // Help Modal
+        helpButton.addEventListener('click', () => {
+            helpModal.classList.remove('hidden');
+            helpModal.classList.add('flex');
+        });
+
+        closeHelpModal.addEventListener('click', () => {
+            helpModal.classList.add('hidden');
+            helpModal.classList.remove('flex');
+        });
+
+        helpModal.addEventListener('click', (e) => {
+            if (e.target === helpModal) {
+                helpModal.classList.add('hidden');
+                helpModal.classList.remove('flex');
+            }
+        });
+
+        // Fullscreen Button
+        let isFullscreen = false;
+        fullscreenButton.addEventListener('click', () => {
+            const editorDiv = editorContainer.closest('.bg-white');
+            isFullscreen = !isFullscreen;
+            
+            if (isFullscreen) {
+                editorDiv.style.display = 'none';
+                fullscreenButton.innerHTML = '<i class="fas fa-compress"></i>';
+                fullscreenButton.title = '화면 분할';
+            } else {
+                editorDiv.style.display = 'flex';
+                fullscreenButton.innerHTML = '<i class="fas fa-expand"></i>';
+                fullscreenButton.title = '전체화면';
+            }
+        });
+
+        // Unsaved Changes
+        window.addEventListener('beforeunload', (e) => {
+            if (unsavedChanges) {
+                e.preventDefault();
+                e.returnValue = '';
+            }
+        });
+    </script>
+</body>
+</html>
